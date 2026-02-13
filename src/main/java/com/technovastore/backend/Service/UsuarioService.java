@@ -2,6 +2,9 @@ package com.technovastore.backend.Service;
 
 import com.technovastore.backend.Entity.Usuario;
 import com.technovastore.backend.Repository.UsuarioRepository;
+import com.technovastore.backend.Dto.LoginRequest;
+import com.technovastore.backend.Dto.LoginResponse;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -14,99 +17,118 @@ public class UsuarioService {
     @Autowired
     private UsuarioRepository usuarioRepository;
 
-    // =======================================
-    // MÉTODO 1: LISTAR TODOS LOS USUARIOS
-    // =======================================
-    public List<Usuario> listarUsuarios() {
-        return usuarioRepository.findAll();
-    }
+    @Autowired
+    private JwtService jwtService;
 
-    // =======================================
-    // MÉTODO 2: BUSCAR USUARIO POR ID
-    // =======================================
-    public Optional<Usuario> buscarPorId(Integer id) {  // ← CAMBIO: Long → Integer
-        return usuarioRepository.findById(id);
-    }
 
-    // =======================================
-    // MÉTODO 3: CREAR USUARIO
-    // =======================================
-    public Usuario crearUsuario(Usuario usuario) {
-        // Validar que el email no exista
-        if (usuarioRepository.existsByEmail(usuario.getEmail())) {
-            throw new IllegalArgumentException("El email ya está registrado");
+    public LoginResponse validarLogin(LoginRequest loginRequest) {
+
+        if (loginRequest.getEmail() == null || loginRequest.getEmail().isBlank()) {
+            return new LoginResponse("error", "El email es obligatorio");
         }
-        return usuarioRepository.save(usuario);
-    }
 
-    // =======================================
-    // MÉTODO 4: BUSCAR USUARIO POR EMAIL
-    // =======================================
-    public Optional<Usuario> buscarPorEmail(String email) {
-        return usuarioRepository.findByEmail(email);
-    }
+        if (loginRequest.getPassword() == null || loginRequest.getPassword().isBlank()) {
+            return new LoginResponse("error", "La contraseña es obligatoria");
+        }
 
-    // =======================================
-    // MÉTODO 5: ACTUALIZAR PERFIL DE USUARIO
-    // =======================================
-    /**
-     * Actualiza los datos de un usuario
-     * @param id ID del usuario
-     * @param datosActualizados Nuevos datos
-     * @return Usuario actualizado
-     */
-    public Usuario actualizarUsuario(Integer id, Usuario datosActualizados) {  // ← CAMBIO: Long → Integer
-        // Buscar el usuario existente
-        Optional<Usuario> usuarioOpt = usuarioRepository.findById(id);
+        Optional<Usuario> usuarioOpt = usuarioRepository.findByEmailAndPasswordHashed(
+                loginRequest.getEmail(),
+                loginRequest.getPassword()
+        );
 
         if (usuarioOpt.isEmpty()) {
-            throw new IllegalArgumentException("Usuario no encontrado");
+            return new LoginResponse("error", "Credenciales incorrectas");
         }
 
         Usuario usuario = usuarioOpt.get();
 
-        // Actualizar campos (solo si no son null)
-        if (datosActualizados.getNombre() != null) {
-            usuario.setNombre(datosActualizados.getNombre());
+        String token = jwtService.generarToken(
+                usuario.getIdUsuario().longValue(),
+                usuario.getEmail(),
+                usuario.getRol()
+        );
+
+        return new LoginResponse(
+                "ok",
+                "Login exitoso",
+                token,
+                usuario.getRol(),
+                usuario.getNombre()
+        );
+    }
+
+
+    public List<Usuario> listarUsuarios() {
+        return usuarioRepository.findAll();
+    }
+
+
+    public Optional<Usuario> buscarPorId(Long id) {
+        return usuarioRepository.findById(id);
+    }
+
+
+    public Optional<Usuario> buscarPorEmail(String email) {
+        return usuarioRepository.findByEmail(email);
+    }
+
+
+    public Usuario crearUsuario(Usuario usuario) {
+
+        if (usuarioRepository.existsByEmail(usuario.getEmail())) {
+            throw new IllegalArgumentException(
+                    "Ya existe un usuario con el email: " + usuario.getEmail()
+            );
         }
 
-        if (datosActualizados.getEmail() != null && !datosActualizados.getEmail().equals(usuario.getEmail())) {
-            // Validar que el nuevo email no exista
-            if (usuarioRepository.existsByEmail(datosActualizados.getEmail())) {
-                throw new IllegalArgumentException("El email ya está registrado");
-            }
-            usuario.setEmail(datosActualizados.getEmail());
+        if (usuario.getNombre() == null || usuario.getNombre().isBlank()) {
+            throw new IllegalArgumentException("El nombre es obligatorio");
         }
-        if (datosActualizados.getPassword() != null) {
-            usuario.setPassword(datosActualizados.getPassword());
+
+        if (usuario.getPassword() == null || usuario.getPassword().isBlank()) {
+            throw new IllegalArgumentException("La contraseña es obligatoria");
         }
-        if (datosActualizados.getRol() != null) {
-            usuario.setRol(datosActualizados.getRol());
+
+        if (usuario.getEmail() == null || usuario.getEmail().isBlank()) {
+            throw new IllegalArgumentException("El email es obligatorio");
+        }
+
+        if (usuario.getRol() == null || usuario.getRol().isBlank()) {
+            usuario.setRol("CLIENTE REGISTRADO");
         }
 
         return usuarioRepository.save(usuario);
     }
 
-    // =======================================
-    // MÉTODO 6: ELIMINAR USUARIO
-    // =======================================
-    public void eliminarUsuario(Integer id) {  // ← CAMBIO: Long → Integer
-        if (!usuarioRepository.existsById(id)) {
-            throw new IllegalArgumentException("Usuario no encontrado");
+
+    public Usuario actualizarUsuario(Long id, Usuario datosActualizados) {
+
+        Optional<Usuario> usuarioOpt = usuarioRepository.findById(id);
+
+        if (usuarioOpt.isEmpty()) {
+            throw new IllegalArgumentException("Usuario no encontrado con ID: " + id);
         }
-        usuarioRepository.deleteById(id);
+
+        Usuario usuario = usuarioOpt.get();
+
+        if (datosActualizados.getNombre() != null) {
+            usuario.setNombre(datosActualizados.getNombre());
+        }
+
+        if (datosActualizados.getApellidos() != null) {
+            usuario.setApellidos(datosActualizados.getApellidos());
+        }
+
+        return usuarioRepository.save(usuario);
     }
 
-    // =======================================
-    // MÉTODO 7: VERIFICAR CREDENCIALES (LOGIN)
-    // =======================================
-    public Optional<Usuario> verificarCredenciales(String email, String password) {
-        Optional<Usuario> usuarioOpt = usuarioRepository.findByEmail(email);
 
-        if (usuarioOpt.isPresent() && usuarioOpt.get().getPassword().equals(password)) {
-            return usuarioOpt;
+    public void eliminarUsuario(Integer id) {
+
+        if (!usuarioRepository.existsById(id.longValue())) {
+            throw new IllegalArgumentException("Usuario no encontrado con ID: " + id);
         }
 
-        return Optional.empty();
+        usuarioRepository.deleteById(id.longValue());
     }
 }
