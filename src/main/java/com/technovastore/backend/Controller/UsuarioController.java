@@ -2,103 +2,120 @@ package com.technovastore.backend.Controller;
 
 import com.technovastore.backend.Entity.Usuario;
 import com.technovastore.backend.Service.UsuarioService;
+import com.technovastore.backend.Dto.LoginRequest;
+import com.technovastore.backend.Dto.LoginResponse;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/usuarios")
+@CrossOrigin(origins = "*")
 public class UsuarioController {
 
     @Autowired
     private UsuarioService usuarioService;
 
-    // GET /api/usuarios - Listar todos
+
+    @PostMapping("/login")
+    public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest loginRequest) {
+
+        LoginResponse response = usuarioService.validarLogin(loginRequest);
+
+        if ("ok".equals(response.getStatus())) {
+            return ResponseEntity.ok(response);
+        } else {
+            return ResponseEntity
+                    .status(HttpStatus.UNAUTHORIZED)
+                    .body(response);
+        }
+    }
+
+
     @GetMapping
-    public List<Usuario> listarTodos() {
-        return usuarioService.listarUsuarios();
+    public ResponseEntity<List<Usuario>> listarTodos() {
+        List<Usuario> usuarios = usuarioService.listarUsuarios();
+        usuarios.forEach(u -> u.setPassword(null));
+        return ResponseEntity.ok(usuarios);
     }
 
-    // GET /api/usuarios/{id}
+
     @GetMapping("/{id}")
-    public ResponseEntity<Usuario> buscarPorId(@PathVariable Integer id) {  // ← CAMBIO: Long → Integer
-        return usuarioService.buscarPorId(id)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+    public ResponseEntity<?> buscarPorId(@PathVariable Long id) {
+
+        Optional<Usuario> usuarioOpt = usuarioService.buscarPorId(id);
+
+        if (usuarioOpt.isPresent()) {
+            Usuario usuario = usuarioOpt.get();
+            usuario.setPassword(null);
+            return ResponseEntity.ok(usuario);
+        } else {
+            return ResponseEntity
+                    .status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "Usuario no encontrado"));
+        }
     }
 
-    // GET /api/usuarios/email/{email}
-    @GetMapping("/email/{email}")
-    public ResponseEntity<Usuario> buscarPorEmail(@PathVariable String email) {
-        return usuarioService.buscarPorEmail(email)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
-    }
 
-    // POST /api/usuarios
     @PostMapping
     public ResponseEntity<?> crearUsuario(@RequestBody Usuario usuario) {
+
         try {
-            Usuario nuevoUsuario = usuarioService.crearUsuario(usuario);
-            return ResponseEntity.status(HttpStatus.CREATED).body(nuevoUsuario);
+            Usuario usuarioCreado = usuarioService.crearUsuario(usuario);
+            usuarioCreado.setPassword(null);
+
+            return ResponseEntity
+                    .status(HttpStatus.CREATED)
+                    .body(usuarioCreado);
+
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
+            return ResponseEntity
+                    .status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Error desconocido"));
         }
     }
 
-    // PUT /api/usuarios/{id}
+
     @PutMapping("/{id}")
     public ResponseEntity<?> actualizarUsuario(
-            @PathVariable Integer id,  // ← CAMBIO: Long → Integer
-            @RequestBody Usuario datosActualizados) {
+            @PathVariable Long id,
+            @RequestBody Usuario usuario
+    ) {
+
         try {
-            Usuario usuarioActualizado = usuarioService.actualizarUsuario(id, datosActualizados);
+            Usuario usuarioActualizado = usuarioService.actualizarUsuario(id, usuario);
+            usuarioActualizado.setPassword(null);
+
             return ResponseEntity.ok(usuarioActualizado);
+
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
+            return ResponseEntity
+                    .status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Error desconocido"));
         }
     }
 
-    // DELETE /api/usuarios/{id}
+
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> eliminarUsuario(@PathVariable Integer id) {  // ← CAMBIO: Long → Integer
+    public ResponseEntity<?> eliminarUsuario(@PathVariable Integer id) {
+
         try {
             usuarioService.eliminarUsuario(id);
-            return ResponseEntity.noContent().build();
+
+            return ResponseEntity.ok(Map.of(
+                    "mensaje", "Usuario eliminado correctamente"
+            ));
+
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
+            return ResponseEntity
+                    .status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Error desconocido"));
         }
     }
-
-    // POST /api/usuarios/login
-    @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody LoginRequest request) {
-        Optional<Usuario> usuario = usuarioService.verificarCredenciales(
-                request.getEmail(),
-                request.getPassword()
-        );
-
-        if (usuario.isPresent()) {
-            return ResponseEntity.ok(usuario.get());
-        } else {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body("Credenciales inválidas");
-        }
-    }
-}
-
-// Clase auxiliar para login
-class LoginRequest {
-    private String email;
-    private String password;
-
-    // Getters y setters
-    public String getEmail() { return email; }
-    public void setEmail(String email) { this.email = email; }
-    public String getPassword() { return password; }
-    public void setPassword(String password) { this.password = password; }
 }
